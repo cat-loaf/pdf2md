@@ -2,9 +2,12 @@
 
 pdf2md is a small command-line tool that extracts text from PDF files and writes the result to a Markdown (.md) file. Pages are separated with a configurable page separator so downstream processors (including LLMs) can easily split content by page.
 
+
+<img src="./preview.jpeg">
+
 Why this exists
 ----------------
-- This tool is built to help Large Language Models (LLMs) and automated workflows read the important textual content from PDFs without ingesting unnecessary binary data or extra tokens. By converting PDFs to concise Markdown, you reduce token usage and simplify downstream parsing.
+- This tool is built to help Large Language Models (LLMs) and automated workflows read the important textual content from PDFs without ingesting unnecessary binary data or extra tokens. By converting PDFs to Markdown, you reduce token usage and simplify downstream parsing.
 
 Quick features
 --------------
