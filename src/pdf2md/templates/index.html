@@ -1,0 +1,135 @@
+<!doctype html>
+<html>
+    <head>
+        <meta charset="utf-8" />
+        <title>pdf2md</title>
+        <meta name="viewport" content="width=device-width,initial-scale=1" />
+        <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+        <style>
+            :root{ --bg:#f7fafc; --card:#ffffff; --muted:#6b7280; --accent:#2563eb; }
+            body { font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial; background:var(--bg); color:#111827; }
+            .container{ max-width:960px; margin:2rem auto; padding:1rem; }
+            .card{ background:var(--card); border-radius:8px; padding:1.25rem; box-shadow:0 1px 3px rgba(15,23,42,0.06); }
+            h1{ margin:0 0 0.5rem 0; font-size:1.5rem; }
+            #drop{ border:2px dashed #d1d5db; border-radius:8px; padding:2rem; text-align:center; cursor:pointer; transition:background .15s; position:relative; }
+            #drop.dragover{ background:#eef2ff; border-color:var(--accent); }
+            #drop-icon{ position:absolute; inset:0; display:flex; align-items:center; justify-content:center; pointer-events:none; font-size:64px; opacity:0.08; }
+            #drop.has-file{ border-style:solid; border-color:transparent; }
+            #drop.has-file #drop-text{ opacity:0.6; }
+            #file-info{ margin-top:0.5rem; color:var(--muted); font-size:0.95rem; }
+            .controls{ display:flex; gap:0.5rem; align-items:center; margin-top:0.75rem; }
+            input[type=text]{ padding:0.4rem 0.5rem; border:1px solid #e5e7eb; border-radius:6px; }
+            button{ background:var(--accent); color:white; border:none; padding:0.5rem 0.75rem; border-radius:6px; cursor:pointer; }
+            button[disabled]{ opacity:0.6; cursor:not-allowed; }
+            pre{ white-space:pre-wrap; background:#0f172a; color:#e6eef8; padding:1rem; border-radius:6px; margin-top:0.75rem; max-height:48vh; overflow:auto; }
+            .row{ display:flex; gap:0.5rem; align-items:center; }
+            .progress{ width:100%; height:10px; background:#e6eef8; border-radius:10px; overflow:hidden; }
+            .progress > i{ display:block; height:100%; width:0%; background:linear-gradient(90deg,var(--accent),#7c3aed); }
+            .muted{ color:var(--muted); }
+            /* Toast notification */
+            .toast { position: fixed; right: 1rem; bottom: 1rem; min-width: 220px; max-width: 420px; padding: 0.75rem 1rem; background: #111827; color: #fff; border-radius: 8px; box-shadow: 0 6px 18px rgba(15,23,42,0.2); transform: translateY(12px); opacity: 0; pointer-events: none; transition: transform .18s ease, opacity .18s ease; z-index: 9999; }
+            .toast.show { transform: translateY(0); opacity: 1; pointer-events: auto; }
+            .toast.success { background: linear-gradient(90deg,#10b981,#059669); }
+            .toast.error { background: linear-gradient(90deg,#ef4444,#b91c1c); }
+            .toast.info { background: linear-gradient(90deg,#2563eb,#7c3aed); }
+        </style>
+    </head>
+    <body>
+        <div class="container">
+            <div class="card">
+                <h1>pdf2md — Upload PDF</h1>
+                <div id="drop"><div id="drop-text">Drop a PDF here or click to select.</div><div id="drop-icon" style="display:none">📄</div></div>
+                <input id="file" type="file" accept="application/pdf" style="display:none"/>
+                <div id="file-info" class="muted">No file selected</div>
+
+                <div class="controls">
+                    <label>Separator: <input id="sep" type="text" value="---" style="margin-left:0.5rem"/></label>
+                    <label style="margin-left:0.5rem"><input type="checkbox" id="sep_on" checked/> Include separators</label>
+                    <div style="flex:1"></div>
+                    <button id="go" disabled>Convert</button>
+                </div>
+
+                <div style="margin-top:0.75rem">
+                    <div class="progress" aria-hidden="true"><i id="bar"></i></div>
+                    <div id="status" class="muted" style="margin-top:0.5rem">Idle</div>
+                </div>
+
+                <h2 style="margin-top:1rem">Result</h2>
+                <div style="display:flex; gap:0.5rem; align-items:center;">
+                    <a id="download" href="#" download="output.md" style="display:none">Download Markdown</a>
+                    <button id="copy" style="display:none">Copy to Clipboard</button>
+                </div>
+                <pre id="out">No result yet.</pre>
+            </div>
+        </div>
+
+        <script>
+            const drop = document.getElementById('drop');
+            const fileInput = document.getElementById('file');
+            const info = document.getElementById('file-info');
+            const go = document.getElementById('go');
+            const bar = document.getElementById('bar');
+            const status = document.getElementById('status');
+            const out = document.getElementById('out');
+            const download = document.getElementById('download');
+            const copy = document.getElementById('copy');
+
+            function setStatus(s){ status.textContent = s; }
+
+            // Toast helper
+            const toast = (function(){
+                let el;
+                function ensure(){
+                    if(!el){
+                        el = document.createElement('div');
+                        el.id = 'toast';
+                        el.className = 'toast';
+                        document.body.appendChild(el);
+                    }
+                }
+                let timeout = null;
+                return function showToast(msg, type='info', ms=3000){
+                    ensure();
+                    el.textContent = msg;
+                    el.className = 'toast show ' + (type||'info');
+                    if(timeout) clearTimeout(timeout);
+                    timeout = setTimeout(()=>{ if(el) el.className = 'toast'; }, ms);
+                };
+            })();
+
+            drop.addEventListener('click', ()=> fileInput.click());
+
+            drop.addEventListener('dragover', (e)=>{ e.preventDefault(); drop.classList.add('dragover'); });
+            drop.addEventListener('dragleave', ()=> drop.classList.remove('dragover'));
+            drop.addEventListener('drop', (e)=>{ e.preventDefault(); drop.classList.remove('dragover'); const f = e.dataTransfer.files[0]; if(f) { fileInput.files = e.dataTransfer.files; fileSelected(f); } });
+
+            fileInput.addEventListener('change', ()=>{ const f = fileInput.files[0]; if(f) fileSelected(f); });
+
+            function fileSelected(f){ info.textContent = `${f.name} — ${Math.round(f.size/1024)} KB`; setStatus('File ready'); go.disabled = false; drop.classList.add('has-file'); document.getElementById('drop-icon').style.display = 'block'; }
+
+            function clearSelection(){ fileInput.value = ''; info.textContent = 'No file selected'; setStatus('Idle'); go.disabled = true; drop.classList.remove('has-file'); document.getElementById('drop-icon').style.display = 'none'; }
+
+            function resetProgress(){ bar.style.width = '0%'; }
+
+            document.getElementById('go').addEventListener('click', ()=>{
+                const f = fileInput.files[0];
+                if(!f){ toast('Choose a PDF first', 'error'); return; }
+                const sep = document.getElementById('sep').value;
+                const sep_on = document.getElementById('sep_on').checked;
+
+                go.disabled = true; setStatus('Uploading...'); out.textContent = '';
+                const fd = new FormData();
+                fd.append('file', f);
+                fd.append('separator', sep);
+                fd.append('include_separators', sep_on ? 'true' : 'false');
+
+                const xhr = new XMLHttpRequest();
+                xhr.open('POST','/api/convert');
+                xhr.upload.onprogress = function(e){ if(e.lengthComputable){ const pct = Math.round((e.loaded/e.total)*100); bar.style.width = pct + '%'; setStatus('Uploading: ' + pct + '%'); } };
+                xhr.onload = function(){ resetProgress(); go.disabled = false; if(xhr.status===200){ const md = xhr.responseText; out.textContent = md; setStatus('Done'); const blob = new Blob([md], { type: 'text/markdown' }); const url = URL.createObjectURL(blob); download.href = url; download.style.display = 'inline'; copy.style.display = 'inline'; copy.onclick = async ()=>{ try{ await navigator.clipboard.writeText(md); toast('Copied to clipboard', 'success'); }catch(e){ toast('Copy failed', 'error'); } }; } else { out.textContent = 'Error: ' + xhr.responseText; setStatus('Error'); toast('Conversion failed', 'error'); } };
+                xhr.onerror = function(){ resetProgress(); go.disabled = false; setStatus('Network error'); out.textContent = 'Network error'; toast('Network error', 'error'); };
+                xhr.send(fd);
+            });
+        </script>
+    </body>
+</html>

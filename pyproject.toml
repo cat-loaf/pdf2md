@@ -1,0 +1,33 @@
+[project]
+name = "pdf2md"
+version = "0.1.0"
+description = "A simple CLI to convert PDF files to Markdown."
+authors = [
+    { name = "Granth J.", email = "jain@granth.one" }
+]
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.12"
+dependencies = [
+    "pypdf",
+    "typer[all]",
+    "fastapi",
+    "uvicorn[standard]",
+    "python-multipart",
+]
+classifiers = [
+    "Typing :: Typed",
+    "Programming Language :: Python :: 3.12",
+    "Private :: Do Not Upload",
+]
+
+[project.scripts]
+pdf2md = "pdf2md.main:app"
+
+
+[build-system]
+requires=["uv_build>=0.9.6,<0.10.0"]
+build-backend="uv_build"
+
+[dependency-groups]
+dev = ["pytest", "pytest-cov>=4.0"]
